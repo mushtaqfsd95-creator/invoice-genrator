@@ -1,0 +1,6 @@
+{
+  "name": "MZ HOSIERY – Smart Business Management System",
+  "description": "Complete black-and-white business management and accounting software for MZ HOSIERY sportswear and clothing manufacturing — managing customers, orders, invoices, payments, weekly/monthly/yearly accounts, expenses, and analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

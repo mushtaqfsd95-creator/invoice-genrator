@@ -1,0 +1,406 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isOptionalIsoDate(val) {
+      return val is string && (val == '' || (val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$')));
+    }
+
+    function isPaymentMethod(val) {
+      return val in ['Cash', 'Bank Transfer', 'JazzCash', 'EasyPaisa', 'Other'];
+    }
+
+    function isOrderStatus(val) {
+      return val in ['Pending', 'In Production', 'Ready', 'Delivered', 'Completed', 'Cancelled'];
+    }
+
+    function isExpenseCategory(val) {
+      return val in [
+        'Fabric',
+        'Labour',
+        'Electricity',
+        'Transportation',
+        'Printing',
+        'Packaging',
+        'Rent',
+        'Other Expenses'
+      ];
+    }
+
+    function customerExists(userId, customerId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/customers/$(customerId))
+        || existsAfter(/databases/$(database)/documents/users/$(userId)/customers/$(customerId));
+    }
+
+    // --- Validation Blueprints (called on BOTH create and update) ---
+    function isValidCustomer(data, userId) {
+      return data.ownerId is string && data.ownerId == userId
+        && data.customerCode is string && data.customerCode.size() >= 1 && data.customerCode.size() <= 32
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.businessName is string && data.businessName.size() <= 160
+        && data.phone is string && data.phone.size() <= 40
+        && data.whatsapp is string && data.whatsapp.size() <= 40
+        && data.address is string && data.address.size() <= 400
+        && data.city is string && data.city.size() <= 80
+        && (data.openingBalance is int || data.openingBalance is float)
+        && isIsoDate(data.registrationDate)
+        && data.notes is string && data.notes.size() <= 1000
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data, userId) {
+      return data.ownerId is string && data.ownerId == userId
+        && data.orderNumber is string && data.orderNumber.size() >= 1 && data.orderNumber.size() <= 40
+        && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && isIsoDate(data.orderDate)
+        && isOptionalIsoDate(data.deliveryDate)
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
+        && data.items[0] is map
+        && (data.totalQuantity is int || data.totalQuantity is float) && data.totalQuantity >= 0
+        && (data.totalAmount is int || data.totalAmount is float) && data.totalAmount >= 0
+        && (data.totalCost is int || data.totalCost is float) && data.totalCost >= 0
+        && (data.advancePayment is int || data.advancePayment is float) && data.advancePayment >= 0
+        && isOrderStatus(data.status)
+        && data.notes is string && data.notes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data, userId) {
+      return data.ownerId is string && data.ownerId == userId
+        && data.paymentNumber is string && data.paymentNumber.size() >= 1 && data.paymentNumber.size() <= 40
+        && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.orderId is string && data.orderId.size() <= 128
+        && isIsoDate(data.paymentDate)
+        && (data.amount is int || data.amount is float) && data.amount > 0
+        && isPaymentMethod(data.method)
+        && data.reference is string && data.reference.size() <= 120
+        && data.notes is string && data.notes.size() <= 1000
+        && data.isAdvance is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data, userId) {
+      return data.ownerId is string && data.ownerId == userId
+        && data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 40
+        && data.invoiceTitle is string && data.invoiceTitle.size() >= 1 && data.invoiceTitle.size() <= 120
+        && isIsoDate(data.invoiceDate)
+        && isOptionalIsoDate(data.dueDate)
+        && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.customerBusiness is string && data.customerBusiness.size() <= 160
+        && data.customerPhone is string && data.customerPhone.size() <= 40
+        && data.customerAddress is string && data.customerAddress.size() <= 400
+        && data.orderId is string && data.orderId.size() <= 128
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
+        && data.items[0] is map
+        && (data.subtotal is int || data.subtotal is float) && data.subtotal >= 0
+        && (data.previousBalance is int || data.previousBalance is float)
+        && (data.paymentReceived is int || data.paymentReceived is float) && data.paymentReceived >= 0
+        && (data.remainingBalance is int || data.remainingBalance is float)
+        && data.notes is string && data.notes.size() <= 1000
+        && data.paymentInstructions is string && data.paymentInstructions.size() <= 1000
+        && data.footer is string && data.footer.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data, userId) {
+      return data.ownerId is string && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isExpenseCategory(data.category)
+        && isIsoDate(data.expenseDate)
+        && (data.amount is int || data.amount is float) && data.amount > 0
+        && isPaymentMethod(data.method)
+        && data.description is string && data.description.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBusinessSettings(data, userId) {
+      return data.ownerId is string && data.ownerId == userId
+        && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120
+        && data.tagline is string && data.tagline.size() <= 160
+        && data.address is string && data.address.size() <= 400
+        && data.phone is string && data.phone.size() <= 40
+        && data.whatsapp is string && data.whatsapp.size() <= 40
+        && data.email is string && data.email.size() <= 160
+        && data.currency is string && data.currency.size() <= 16
+        && data.currencySymbol is string && data.currencySymbol.size() <= 16
+        && data.invoiceTitle is string && data.invoiceTitle.size() <= 120
+        && data.invoicePrefix is string && data.invoicePrefix.size() <= 16
+        && data.orderPrefix is string && data.orderPrefix.size() <= 16
+        && data.customerPrefix is string && data.customerPrefix.size() <= 16
+        && data.paymentPrefix is string && data.paymentPrefix.size() <= 16
+        && (data.nextInvoiceSeq is int || data.nextInvoiceSeq is float) && data.nextInvoiceSeq >= 1
+        && (data.nextOrderSeq is int || data.nextOrderSeq is float) && data.nextOrderSeq >= 1
+        && (data.nextCustomerSeq is int || data.nextCustomerSeq is float) && data.nextCustomerSeq >= 1
+        && (data.nextPaymentSeq is int || data.nextPaymentSeq is float) && data.nextPaymentSeq >= 1
+        && data.defaultInvoiceNotes is string && data.defaultInvoiceNotes.size() <= 1000
+        && data.defaultPaymentInstructions is string && data.defaultPaymentInstructions.size() <= 1000
+        && data.defaultInvoiceFooter is string && data.defaultInvoiceFooter.size() <= 400
+        && data.businessInfo is string && data.businessInfo.size() <= 1000
+        && data.lockPasscodeHash is string && data.lockPasscodeHash.size() <= 128
+        && data.lastBackupAt is string && data.lastBackupAt.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- User-Scoped Business Collections (Strict Tenant & PII Isolation) ---
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /customers/{customerId} {
+        allow get: if isOwner(userId) && isValidId(customerId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(customerId)
+          && incoming().keys().hasAll([
+            'ownerId', 'customerCode', 'name', 'businessName', 'phone', 'whatsapp',
+            'address', 'city', 'openingBalance', 'registrationDate', 'notes',
+            'isActive', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'customerCode', 'name', 'businessName', 'phone', 'whatsapp',
+            'address', 'city', 'openingBalance', 'registrationDate', 'notes',
+            'isActive', 'createdAt', 'updatedAt'
+          ])
+          && isValidCustomer(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(customerId)
+          && isValidCustomer(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'customerCode', 'name', 'businessName', 'phone', 'whatsapp',
+            'address', 'city', 'openingBalance', 'registrationDate', 'notes',
+            'isActive', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(customerId) && existing().ownerId == userId;
+      }
+
+      match /orders/{orderId} {
+        allow get: if isOwner(userId) && isValidId(orderId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(orderId)
+          && incoming().keys().hasAll([
+            'ownerId', 'orderNumber', 'customerId', 'customerName', 'orderDate',
+            'deliveryDate', 'items', 'totalQuantity', 'totalAmount', 'totalCost',
+            'advancePayment', 'status', 'notes', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'orderNumber', 'customerId', 'customerName', 'orderDate',
+            'deliveryDate', 'items', 'totalQuantity', 'totalAmount', 'totalCost',
+            'advancePayment', 'status', 'notes', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrder(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && customerExists(userId, incoming().customerId);
+        allow update: if isOwner(userId)
+          && isValidId(orderId)
+          && isValidOrder(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && customerExists(userId, incoming().customerId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'orderNumber', 'customerId', 'customerName', 'orderDate', 'deliveryDate',
+            'items', 'totalQuantity', 'totalAmount', 'totalCost', 'advancePayment',
+            'status', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(orderId) && existing().ownerId == userId;
+      }
+
+      match /payments/{paymentId} {
+        allow get: if isOwner(userId) && isValidId(paymentId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(paymentId)
+          && incoming().keys().hasAll([
+            'ownerId', 'paymentNumber', 'customerId', 'customerName', 'orderId',
+            'paymentDate', 'amount', 'method', 'reference', 'notes', 'isAdvance',
+            'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'paymentNumber', 'customerId', 'customerName', 'orderId',
+            'paymentDate', 'amount', 'method', 'reference', 'notes', 'isAdvance',
+            'createdAt', 'updatedAt'
+          ])
+          && isValidPayment(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && customerExists(userId, incoming().customerId);
+        allow update: if isOwner(userId)
+          && isValidId(paymentId)
+          && isValidPayment(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && customerExists(userId, incoming().customerId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'paymentNumber', 'customerId', 'customerName', 'orderId',
+            'paymentDate', 'amount', 'method', 'reference', 'notes',
+            'isAdvance', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(paymentId) && existing().ownerId == userId;
+      }
+
+      match /invoices/{invoiceId} {
+        allow get: if isOwner(userId) && isValidId(invoiceId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(invoiceId)
+          && incoming().keys().hasAll([
+            'ownerId', 'invoiceNumber', 'invoiceTitle', 'invoiceDate', 'dueDate',
+            'customerId', 'customerName', 'customerBusiness', 'customerPhone',
+            'customerAddress', 'orderId', 'items', 'subtotal', 'previousBalance',
+            'paymentReceived', 'remainingBalance', 'notes', 'paymentInstructions',
+            'footer', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'invoiceNumber', 'invoiceTitle', 'invoiceDate', 'dueDate',
+            'customerId', 'customerName', 'customerBusiness', 'customerPhone',
+            'customerAddress', 'orderId', 'items', 'subtotal', 'previousBalance',
+            'paymentReceived', 'remainingBalance', 'notes', 'paymentInstructions',
+            'footer', 'createdAt', 'updatedAt'
+          ])
+          && isValidInvoice(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && customerExists(userId, incoming().customerId);
+        allow update: if isOwner(userId)
+          && isValidId(invoiceId)
+          && isValidInvoice(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && customerExists(userId, incoming().customerId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'invoiceNumber', 'invoiceTitle', 'invoiceDate', 'dueDate',
+            'customerId', 'customerName', 'customerBusiness', 'customerPhone',
+            'customerAddress', 'orderId', 'items', 'subtotal', 'previousBalance',
+            'paymentReceived', 'remainingBalance', 'notes', 'paymentInstructions',
+            'footer', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(invoiceId) && existing().ownerId == userId;
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isOwner(userId) && isValidId(expenseId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(expenseId)
+          && incoming().keys().hasAll([
+            'ownerId', 'title', 'category', 'expenseDate', 'amount',
+            'method', 'description', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'title', 'category', 'expenseDate', 'amount',
+            'method', 'description', 'createdAt', 'updatedAt'
+          ])
+          && isValidExpense(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(expenseId)
+          && isValidExpense(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'expenseDate', 'amount',
+            'method', 'description', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(expenseId) && existing().ownerId == userId;
+      }
+
+      match /settings/{settingId} {
+        allow get: if isOwner(userId) && isValidId(settingId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && settingId == 'business'
+          && incoming().keys().hasAll([
+            'ownerId', 'businessName', 'tagline', 'address', 'phone', 'whatsapp',
+            'email', 'currency', 'currencySymbol', 'invoiceTitle', 'invoicePrefix',
+            'orderPrefix', 'customerPrefix', 'paymentPrefix', 'nextInvoiceSeq',
+            'nextOrderSeq', 'nextCustomerSeq', 'nextPaymentSeq',
+            'defaultInvoiceNotes', 'defaultPaymentInstructions',
+            'defaultInvoiceFooter', 'businessInfo', 'lockPasscodeHash',
+            'lastBackupAt', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'businessName', 'tagline', 'address', 'phone', 'whatsapp',
+            'email', 'currency', 'currencySymbol', 'invoiceTitle', 'invoicePrefix',
+            'orderPrefix', 'customerPrefix', 'paymentPrefix', 'nextInvoiceSeq',
+            'nextOrderSeq', 'nextCustomerSeq', 'nextPaymentSeq',
+            'defaultInvoiceNotes', 'defaultPaymentInstructions',
+            'defaultInvoiceFooter', 'businessInfo', 'lockPasscodeHash',
+            'lastBackupAt', 'createdAt', 'updatedAt'
+          ])
+          && isValidBusinessSettings(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && settingId == 'business'
+          && isValidBusinessSettings(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'businessName', 'tagline', 'address', 'phone', 'whatsapp',
+            'email', 'currency', 'currencySymbol', 'invoiceTitle', 'invoicePrefix',
+            'orderPrefix', 'customerPrefix', 'paymentPrefix', 'nextInvoiceSeq',
+            'nextOrderSeq', 'nextCustomerSeq', 'nextPaymentSeq',
+            'defaultInvoiceNotes', 'defaultPaymentInstructions',
+            'defaultInvoiceFooter', 'businessInfo', 'lockPasscodeHash',
+            'lastBackupAt', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+    }
+  }
+}
