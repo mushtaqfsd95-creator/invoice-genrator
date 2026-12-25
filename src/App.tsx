@@ -232,7 +232,7 @@ function WorkspaceShell() {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
+      <div className="flex-1 flex flex-col min-w-0 lg:pl-64 print:pl-0">
         {/* Clean Single-Row Top Bar */}
         <header className="sticky top-0 z-20 h-16 bg-white/95 backdrop-blur border-b border-neutral-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 no-print">
           <div className="flex items-center gap-3 min-w-0">
@@ -283,7 +283,7 @@ function WorkspaceShell() {
         </header>
 
         {/* Active View */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto print:p-0 print:max-w-none">
           {loadingData && active === 'dashboard' ? (
             <div className="space-y-6 animate-pulse">
               <div className="h-14 bg-neutral-100 rounded-lg w-1/3" />

@@ -175,32 +175,79 @@ export function exportInvoicePdf(
   doc.text('Remaining Balance', boxX, ty + 14);
   doc.text(formatMoney(invoice.remainingBalance, sym), pageWidth - margin - 4, ty + 14, { align: 'right' });
 
-  // Left side notes / payment instructions
-  let ny = finalY;
-  if (invoice.paymentInstructions) {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(10, 10, 10);
-    doc.text('Payment Instructions', margin, ny);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(82, 82, 82);
-    doc.text(invoice.paymentInstructions, margin, ny + 13, { maxWidth: 250 });
-    ny += 52;
+  // Previous Balance box directly below Remaining Balance
+  const prevBoxY = ty + 30;
+  doc.setFillColor(245, 245, 245);
+  doc.setDrawColor(10, 10, 10);
+  doc.setLineWidth(0.75);
+  doc.rect(boxX - 10, prevBoxY, 240, 26, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(10, 10, 10);
+  doc.text('Previous Balance', boxX, prevBoxY + 17);
+  doc.text(formatMoney(invoice.previousBalance, sym), pageWidth - margin - 4, prevBoxY + 17, { align: 'right' });
+
+  // Centered Payment Instructions & Notes at bottom below Previous Balance
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const prevBoxBottom = prevBoxY + 26;
+  const maxNoteWidth = pageWidth - margin * 2 - 40;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  const payLines: string[] = invoice.paymentInstructions
+    ? (doc.splitTextToSize(invoice.paymentInstructions, maxNoteWidth) as string[])
+    : [];
+  const noteLines: string[] = invoice.notes
+    ? (doc.splitTextToSize(invoice.notes, maxNoteWidth) as string[])
+    : [];
+
+  let blockHeight = 0;
+  if (payLines.length > 0) {
+    blockHeight += 12 + payLines.length * 11.5;
   }
-  if (invoice.notes) {
+  if (payLines.length > 0 && noteLines.length > 0) {
+    blockHeight += 14;
+  }
+  if (noteLines.length > 0) {
+    blockHeight += 12 + noteLines.length * 11.5;
+  }
+
+  let ny = Math.max(prevBoxBottom + 28, pageHeight - 52 - 18 - blockHeight);
+  if (blockHeight > 0 && ny + blockHeight > pageHeight - 60) {
+    doc.addPage();
+    ny = 48;
+  }
+
+  if (payLines.length > 0) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(10, 10, 10);
-    doc.text('Notes', margin, ny);
+    doc.text('Payment Instructions', pageWidth / 2, ny, { align: 'center' });
+    ny += 12;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(82, 82, 82);
-    doc.text(invoice.notes, margin, ny + 13, { maxWidth: 250 });
+    for (const line of payLines) {
+      doc.text(line, pageWidth / 2, ny, { align: 'center' });
+      ny += 11.5;
+    }
+    ny += 14;
+  }
+  if (noteLines.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(10, 10, 10);
+    doc.text('Notes', pageWidth / 2, ny, { align: 'center' });
+    ny += 12;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(82, 82, 82);
+    for (const line of noteLines) {
+      doc.text(line, pageWidth / 2, ny, { align: 'center' });
+      ny += 11.5;
+    }
   }
 
   // Footer
-  const pageHeight = doc.internal.pageSize.getHeight();
   doc.setDrawColor(229, 229, 229);
   doc.line(margin, pageHeight - 52, pageWidth - margin, pageHeight - 52);
   doc.setFont('helvetica', 'normal');

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, LogOut, Save, Trash2, Upload } from 'lucide-react';
+import { Check, Lock, LogOut, Pencil, Plus, RotateCcw, Save, Trash2, Upload, X } from 'lucide-react';
+import { PRODUCT_SUGGESTIONS } from '../types';
 import { useBusiness } from '../context/BusinessContext';
 import { hashPasscode } from '../lib/format';
 import {
@@ -48,6 +49,15 @@ export function SettingsPage() {
   const [newPasscode, setNewPasscode] = useState('');
   const [confirmPasscode, setConfirmPasscode] = useState('');
   const [passBusy, setPassBusy] = useState(false);
+
+  const [newProduct, setNewProduct] = useState('');
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editingValue, setEditingValue] = useState('');
+  const [productBusy, setProductBusy] = useState(false);
+
+  const productList = Array.isArray(settings.productList)
+    ? settings.productList
+    : PRODUCT_SUGGESTIONS;
 
   useEffect(() => {
     setBusinessName(settings.businessName);
@@ -159,6 +169,66 @@ export function SettingsPage() {
     } finally {
       setPassBusy(false);
     }
+  };
+
+  const persistProductList = async (nextList: string[], successMsg: string) => {
+    setProductBusy(true);
+    try {
+      await saveSettings({ productList: nextList });
+      notify(successMsg);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to update product list.', 'error');
+    } finally {
+      setProductBusy(false);
+    }
+  };
+
+  const handleAddProduct = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const cleaned = newProduct.trim();
+    if (!cleaned) return;
+    if (productList.length >= 100) {
+      notify('Maximum 100 products allowed in the list.', 'error');
+      return;
+    }
+    if (productList.some((p) => p.toLowerCase() === cleaned.toLowerCase())) {
+      notify('This product is already in the list.', 'error');
+      return;
+    }
+    await persistProductList([...productList, cleaned], `Added "${cleaned}" to product list.`);
+    setNewProduct('');
+  };
+
+  const handleSaveEditProduct = async (idx: number) => {
+    const cleaned = editingValue.trim();
+    if (!cleaned) {
+      notify('Product name cannot be empty.', 'error');
+      return;
+    }
+    if (productList.some((p, i) => i !== idx && p.toLowerCase() === cleaned.toLowerCase())) {
+      notify('Another product with this name already exists.', 'error');
+      return;
+    }
+    const nextList = productList.map((p, i) => (i === idx ? cleaned : p));
+    await persistProductList(nextList, 'Product name updated.');
+    setEditingIdx(null);
+    setEditingValue('');
+  };
+
+  const handleDeleteProduct = async (idx: number) => {
+    const target = productList[idx];
+    const nextList = productList.filter((_, i) => i !== idx);
+    await persistProductList(nextList, `Removed "${target}" from product list.`);
+    if (editingIdx === idx) {
+      setEditingIdx(null);
+      setEditingValue('');
+    }
+  };
+
+  const handleResetProducts = async () => {
+    setEditingIdx(null);
+    setEditingValue('');
+    await persistProductList([...PRODUCT_SUGGESTIONS], 'Product list reset to defaults.');
   };
 
   return (
@@ -418,6 +488,128 @@ export function SettingsPage() {
           </button>
         </div>
       </form>
+
+      {/* Editable Product List */}
+      <section className="border border-neutral-200 rounded-lg p-6 bg-white space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3">
+          <div>
+            <h2 className="font-display text-base font-semibold text-neutral-950">
+              Product List ({productList.length}/100)
+            </h2>
+            <p className="text-xs text-neutral-500 mt-0.5">
+              Customize the dropdown list shown in the Invoice Product Description box and Order form.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={productBusy}
+            onClick={() => void handleResetProducts()}
+            className={btnSecondaryClass}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset to Default
+          </button>
+        </div>
+
+        <form onSubmit={handleAddProduct} className="flex flex-col sm:flex-row gap-2.5">
+          <input
+            type="text"
+            value={newProduct}
+            onChange={(e) => setNewProduct(e.target.value)}
+            placeholder="Add new product name (e.g. Sublimation Jersey)…"
+            maxLength={120}
+            className={`${inputClass} flex-1`}
+          />
+          <button type="submit" disabled={productBusy || !newProduct.trim()} className={btnPrimaryClass}>
+            <Plus className="w-4 h-4" />
+            Add Product
+          </button>
+        </form>
+
+        {productList.length === 0 ? (
+          <p className="text-xs text-neutral-500 py-4 text-center border border-dashed border-neutral-200 rounded-md">
+            No products in the list yet. Add a product above or click Reset to Default.
+          </p>
+        ) : (
+          <ul className="divide-y divide-neutral-200 border border-neutral-200 rounded-md max-h-80 overflow-y-auto">
+            {productList.map((prod, idx) => (
+              <li
+                key={`${prod}-${idx}`}
+                className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-white hover:bg-neutral-50/70"
+              >
+                {editingIdx === idx ? (
+                  <div className="flex items-center gap-2 flex-1">
+                    <input
+                      type="text"
+                      value={editingValue}
+                      onChange={(e) => setEditingValue(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleSaveEditProduct(idx);
+                        } else if (e.key === 'Escape') {
+                          setEditingIdx(null);
+                          setEditingValue('');
+                        }
+                      }}
+                      maxLength={120}
+                      autoFocus
+                      className={`${inputClass} py-1 text-xs flex-1`}
+                    />
+                    <button
+                      type="button"
+                      disabled={productBusy}
+                      onClick={() => void handleSaveEditProduct(idx)}
+                      className="p-1.5 text-neutral-900 hover:bg-neutral-200 rounded cursor-pointer"
+                      aria-label="Save product name"
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingIdx(null);
+                        setEditingValue('');
+                      }}
+                      className="p-1.5 text-neutral-500 hover:bg-neutral-200 rounded cursor-pointer"
+                      aria-label="Cancel edit"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <span className="text-sm text-neutral-900">{prod}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={productBusy}
+                        onClick={() => {
+                          setEditingIdx(idx);
+                          setEditingValue(prod);
+                        }}
+                        className="p-1.5 text-neutral-500 hover:text-neutral-950 rounded cursor-pointer"
+                        aria-label={`Edit ${prod}`}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={productBusy}
+                        onClick={() => void handleDeleteProduct(idx)}
+                        className="p-1.5 text-neutral-400 hover:text-red-700 rounded cursor-pointer"
+                        aria-label={`Delete ${prod}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {/* Screen Lock Passcode */}
       <section className="border border-neutral-200 rounded-lg p-6 bg-white space-y-4">

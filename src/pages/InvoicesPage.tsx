@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ChevronDown,
   Download,
   Eye,
   MessageCircle,
@@ -10,7 +11,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { Invoice, InvoiceItem } from '../types';
+import { Invoice, InvoiceItem, PRODUCT_SUGGESTIONS } from '../types';
 import { useBusiness } from '../context/BusinessContext';
 import { exportInvoicePdf } from '../lib/exports';
 import {
@@ -87,6 +88,33 @@ export function InvoicesPage({
   const [archiveFrom, setArchiveFrom] = useState('');
   const [archiveTo, setArchiveTo] = useState('');
   const [deleting, setDeleting] = useState<Invoice | null>(null);
+  const [openDropdownIdx, setOpenDropdownIdx] = useState<number | null>(null);
+
+  const productList = useMemo(
+    () => (Array.isArray(settings.productList) ? settings.productList : PRODUCT_SUGGESTIONS),
+    [settings.productList]
+  );
+
+  useEffect(() => {
+    if (openDropdownIdx === null) return;
+    const handleMouseDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('[data-product-dropdown]')) {
+        setOpenDropdownIdx(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenDropdownIdx(null);
+      }
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openDropdownIdx]);
 
   useEffect(() => {
     setBizName(settings.businessName);
@@ -464,10 +492,10 @@ export function InvoicesPage({
               </div>
             </div>
 
-            {/* Line Items */}
+            {/* Line Details */}
             <div className="space-y-2 pt-2 border-t border-neutral-100">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-neutral-800">Items</span>
+                <span className="text-xs font-semibold text-neutral-800">Details</span>
                 <button
                   type="button"
                   onClick={() =>
@@ -482,19 +510,64 @@ export function InvoicesPage({
                   Add Row
                 </button>
               </div>
+              <div className="grid grid-cols-12 gap-2 text-[11px] font-medium text-neutral-600">
+                <span className="col-span-5">Product Description</span>
+                <span className="col-span-3">Quantity</span>
+                <span className="col-span-3">Rate</span>
+                <span className="col-span-1" />
+              </div>
               {items.map((item, idx) => (
                 <div key={item.id} className="grid grid-cols-12 gap-2 items-center">
-                  <input
-                    type="text"
-                    placeholder="Product / work"
-                    value={item.productName}
-                    onChange={(e) =>
-                      setItems((prev) =>
-                        prev.map((x, i) => (i === idx ? { ...x, productName: e.target.value } : x))
-                      )
-                    }
-                    className={`${inputClass} col-span-5 text-xs py-1.5`}
-                  />
+                  <div className="relative col-span-5" data-product-dropdown>
+                    <input
+                      type="text"
+                      placeholder="Product / work"
+                      value={item.productName}
+                      onChange={(e) =>
+                        setItems((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, productName: e.target.value } : x))
+                        )
+                      }
+                      className={`${inputClass} w-full pr-8 text-xs py-1.5`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setOpenDropdownIdx((prev) => (prev === idx ? null : idx))}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-neutral-500 hover:text-neutral-950 rounded cursor-pointer"
+                      aria-label="Choose product from list"
+                    >
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform ${
+                          openDropdownIdx === idx ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {openDropdownIdx === idx && (
+                      <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-56 overflow-y-auto bg-white border border-neutral-300 rounded-md shadow-lg divide-y divide-neutral-100">
+                        {productList.length === 0 ? (
+                          <p className="px-3 py-2 text-xs text-neutral-500">
+                            No products saved. Add products in Settings.
+                          </p>
+                        ) : (
+                          productList.map((prod) => (
+                            <button
+                              key={prod}
+                              type="button"
+                              onClick={() => {
+                                setItems((prev) =>
+                                  prev.map((x, i) => (i === idx ? { ...x, productName: prod } : x))
+                                );
+                                setOpenDropdownIdx(null);
+                              }}
+                              className="w-full text-left px-3 py-2 text-xs text-neutral-900 hover:bg-neutral-100 cursor-pointer"
+                            >
+                              {prod}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
                   <input
                     type="number"
                     min="0"
@@ -513,7 +586,7 @@ export function InvoicesPage({
                         )
                       )
                     }
-                    className={`${inputClass} col-span-2 text-xs py-1.5 font-mono text-right`}
+                    className={`${inputClass} col-span-3 text-xs py-1.5 font-mono text-right`}
                   />
                   <input
                     type="number"
@@ -533,7 +606,7 @@ export function InvoicesPage({
                         )
                       )
                     }
-                    className={`${inputClass} col-span-4 text-xs py-1.5 font-mono text-right`}
+                    className={`${inputClass} col-span-3 text-xs py-1.5 font-mono text-right`}
                   />
                   <button
                     type="button"
@@ -676,132 +749,178 @@ export function InvoicesPage({
           </div>
 
           {/* Live Monochrome Printable Invoice Preview */}
-          <div className="xl:col-span-7 print-surface border border-neutral-200 rounded-lg bg-white overflow-hidden">
-            <div className="h-2 bg-neutral-950" />
-            <div className="p-7 sm:p-9 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-neutral-200 pb-6">
-                <div className="flex items-start gap-3.5">
-                  <BrandMark logoDataUrl={logoDataUrl} size={46} />
-                  <div>
-                    <h3 className="font-display text-2xl font-bold tracking-tight text-neutral-950 leading-none">
+          <div className="xl:col-span-7 print-surface border border-neutral-200 bg-white overflow-hidden flex flex-col min-h-[760px]">
+            <div className="h-2 bg-neutral-950 shrink-0" />
+            <div className="p-8 sm:p-11 flex-1 flex flex-col">
+              {/* Header */}
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-neutral-300 pb-6">
+                <div className="flex items-start gap-3.5 min-w-0">
+                  {logoDataUrl ? (
+                    <img
+                      src={logoDataUrl}
+                      alt="Business logo"
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 object-contain shrink-0"
+                    />
+                  ) : (
+                    <BrandMark logoDataUrl={null} size={48} />
+                  )}
+                  <div className="min-w-0">
+                    <h3 className="font-display text-[22px] font-bold tracking-tight text-neutral-950 leading-none">
                       {bizName || 'MZ HOSIERY'}
                     </h3>
-                    <p className="text-xs text-neutral-600 mt-1.5">
+                    <p className="text-[11px] text-neutral-600 mt-1.5 leading-snug">
                       {bizTagline || 'Sportswear & Clothing Manufacturing'}
                     </p>
-                    {(bizPhone || bizAddress) && (
-                      <p className="text-xs text-neutral-500 mt-1">
-                        {[bizPhone, bizAddress].filter(Boolean).join(' · ')}
+                    {[bizPhone, settings.whatsapp ? `WA: ${settings.whatsapp}` : '', settings.email]
+                      .filter(Boolean)
+                      .length > 0 && (
+                      <p className="text-[11px] text-neutral-600 leading-snug">
+                        {[
+                          bizPhone,
+                          settings.whatsapp ? `WA: ${settings.whatsapp}` : '',
+                          settings.email,
+                        ]
+                          .filter(Boolean)
+                          .join('  ·  ')}
                       </p>
+                    )}
+                    {bizAddress && (
+                      <p className="text-[11px] text-neutral-600 leading-snug">{bizAddress}</p>
                     )}
                   </div>
                 </div>
-                <div className="sm:text-right">
-                  <p className="font-display text-lg font-bold tracking-wide text-neutral-950">
+                <div className="sm:text-right shrink-0">
+                  <p className="font-display text-lg font-bold tracking-wide text-neutral-950 leading-none">
                     {invoiceTitle || 'INVOICE'}
                   </p>
-                  <p className="font-mono text-xs text-neutral-700 mt-1.5">#{invoiceNumber}</p>
-                  <p className="text-xs text-neutral-500 mt-0.5">Date: {formatShortDate(invoiceDate)}</p>
+                  <p className="text-[11px] text-neutral-700 mt-2">Invoice #: {invoiceNumber}</p>
+                  <p className="text-[11px] text-neutral-700 mt-0.5">
+                    Date: {formatShortDate(invoiceDate)}
+                  </p>
                   {dueDate && (
-                    <p className="text-xs text-neutral-500">Due: {formatShortDate(dueDate)}</p>
+                    <p className="text-[11px] text-neutral-700 mt-0.5">
+                      Due: {formatShortDate(dueDate)}
+                    </p>
                   )}
                 </div>
               </div>
 
-              <div>
-                <p className="text-[11px] font-semibold text-neutral-500 tracking-wide">BILL TO</p>
-                <p className="font-display text-base font-semibold text-neutral-950 mt-1">
+              {/* Bill To */}
+              <div className="pt-6 pb-7">
+                <p className="text-[10px] font-bold text-neutral-500 tracking-wide uppercase">
+                  BILL TO
+                </p>
+                <p className="font-display text-sm font-bold text-neutral-950 mt-1.5">
                   {customerName || 'Select a customer'}
                 </p>
-                {customerBusiness && <p className="text-xs text-neutral-700">{customerBusiness}</p>}
-                {customerPhone && <p className="font-mono text-xs text-neutral-600 mt-0.5">{customerPhone}</p>}
-                {customerAddress && <p className="text-xs text-neutral-500 mt-0.5">{customerAddress}</p>}
+                {customerBusiness && (
+                  <p className="text-[11px] text-neutral-700 mt-0.5">{customerBusiness}</p>
+                )}
+                {customerPhone && (
+                  <p className="text-[11px] text-neutral-700 mt-0.5">Phone: {customerPhone}</p>
+                )}
+                {customerAddress && (
+                  <p className="text-[11px] text-neutral-700 mt-0.5 max-w-xs">
+                    {customerAddress}
+                  </p>
+                )}
               </div>
 
-              <div className="border border-neutral-200 rounded overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-neutral-950 text-white text-xs text-left">
-                      <th className="py-2.5 px-3 font-medium w-10 text-center">#</th>
-                      <th className="py-2.5 px-3 font-medium">Product / Description</th>
-                      <th className="py-2.5 px-3 font-medium text-right w-16">Qty</th>
-                      <th className="py-2.5 px-3 font-medium text-right w-28">Rate</th>
-                      <th className="py-2.5 px-3 font-medium text-right w-32">Amount</th>
+              {/* Line Items Table */}
+              <table className="w-full text-xs border-collapse border border-neutral-200">
+                <thead>
+                  <tr className="bg-neutral-950 text-white text-[11px] font-bold text-left">
+                    <th className="py-2.5 px-2.5 w-10 border-r border-neutral-200/30">#</th>
+                    <th className="py-2.5 px-2.5 border-r border-neutral-200/30">
+                      Product / Description
+                    </th>
+                    <th className="py-2.5 px-2.5 w-16 border-r border-neutral-200/30">Qty</th>
+                    <th className="py-2.5 px-2.5 w-28 border-r border-neutral-200/30">Rate</th>
+                    <th className="py-2.5 px-2.5 w-32">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((item, idx) => (
+                    <tr key={item.id} className="even:bg-[#f8f8f8]">
+                      <td className="py-2.5 px-2.5 text-center text-[11px] text-neutral-800 border border-neutral-200 align-top">
+                        {idx + 1}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-[11px] text-neutral-900 border border-neutral-200 align-top">
+                        <p>{item.productName || '—'}</p>
+                        {item.description && (
+                          <p className="text-neutral-700">{item.description}</p>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right text-[11px] text-neutral-900 tabular-nums border border-neutral-200 align-top">
+                        {item.quantity}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right text-[11px] text-neutral-900 tabular-nums border border-neutral-200 align-top">
+                        {formatMoney(Number(item.rate) || 0, sym)}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right text-[11px] text-neutral-900 tabular-nums border border-neutral-200 align-top">
+                        {formatMoney((Number(item.quantity) || 0) * (Number(item.rate) || 0), sym)}
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-neutral-200">
-                    {items.map((item, idx) => (
-                      <tr key={item.id}>
-                        <td className="py-2.5 px-3 text-center font-mono text-xs text-neutral-500">
-                          {idx + 1}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <p className="text-xs font-medium text-neutral-950">
-                            {item.productName || '—'}
-                          </p>
-                          {item.description && (
-                            <p className="text-[11px] text-neutral-500">{item.description}</p>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono text-xs tabular-nums">
-                          {item.quantity}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono text-xs tabular-nums">
-                          {formatMoney(Number(item.rate) || 0, sym)}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono text-xs font-medium tabular-nums">
-                          {formatMoney((Number(item.quantity) || 0) * (Number(item.rate) || 0), sym)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </table>
 
-              <div className="grid sm:grid-cols-2 gap-6 items-start">
-                <div className="space-y-3 text-xs text-neutral-600">
-                  {paymentInstructions && (
-                    <div>
-                      <p className="font-semibold text-neutral-900 mb-0.5">Payment Instructions</p>
-                      <p>{paymentInstructions}</p>
-                    </div>
-                  )}
-                  {notes && (
-                    <div>
-                      <p className="font-semibold text-neutral-900 mb-0.5">Notes</p>
-                      <p>{notes}</p>
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-neutral-600">Invoice Subtotal</span>
-                    <span className="font-mono tabular-nums">{formatMoney(subtotal, sym)}</span>
+              {/* Totals */}
+              <div className="flex justify-end pt-5">
+                <div className="w-full sm:max-w-[260px] space-y-2 text-[11.5px]">
+                  <div className="flex justify-between text-neutral-600 px-2.5">
+                    <span>Invoice Subtotal</span>
+                    <span className="tabular-nums">{formatMoney(subtotal, sym)}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-neutral-600">Previous Balance</span>
-                    <span className="font-mono tabular-nums">{formatMoney(prevBalNum, sym)}</span>
+                  <div className="flex justify-between text-neutral-600 px-2.5">
+                    <span>Previous Balance</span>
+                    <span className="tabular-nums">{formatMoney(prevBalNum, sym)}</span>
                   </div>
-                  <div className="flex justify-between pt-2 border-t border-neutral-200 font-medium">
+                  <div className="flex justify-between font-bold text-neutral-950 px-2.5">
                     <span>Total Due</span>
-                    <span className="font-mono tabular-nums">{formatMoney(subtotal + prevBalNum, sym)}</span>
+                    <span className="tabular-nums">{formatMoney(subtotal + prevBalNum, sym)}</span>
                   </div>
-                  <div className="flex justify-between text-emerald-700">
+                  <div className="flex justify-between text-neutral-600 px-2.5">
                     <span>Payment Received</span>
-                    <span className="font-mono tabular-nums">- {formatMoney(paidNum, sym)}</span>
+                    <span className="tabular-nums">- {formatMoney(paidNum, sym)}</span>
                   </div>
-                  <div className="flex justify-between items-center bg-neutral-950 text-white px-3.5 py-2.5 rounded mt-2">
-                    <span className="font-semibold text-xs">Remaining Balance</span>
-                    <span className="font-mono font-bold tabular-nums">
+                  <div className="flex justify-between items-center bg-neutral-950 text-white px-2.5 py-2.5 mt-2">
+                    <span className="font-bold text-xs">Remaining Balance</span>
+                    <span className="font-bold text-xs tabular-nums">
                       {formatMoney(remainingBalance, sym)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center bg-neutral-100 text-neutral-950 border border-neutral-950 px-2.5 py-2 mt-1.5">
+                    <span className="font-bold text-xs">Previous Balance</span>
+                    <span className="font-bold text-xs tabular-nums">
+                      {formatMoney(prevBalNum, sym)}
                     </span>
                   </div>
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-neutral-200 text-center text-[11px] text-neutral-500">
-                {footer || `Thank you for your business — ${bizName || 'MZ HOSIERY'}`}
+              {/* Payment Instructions, Notes & Footer pinned at bottom */}
+              <div className="mt-auto pt-12">
+                {(paymentInstructions || notes) && (
+                  <div className="text-center max-w-lg mx-auto space-y-4 pb-6 text-[11px] text-neutral-600">
+                    {paymentInstructions && (
+                      <div>
+                        <p className="font-bold text-neutral-950 mb-1">Payment Instructions</p>
+                        <p className="leading-relaxed">{paymentInstructions}</p>
+                      </div>
+                    )}
+                    {notes && (
+                      <div>
+                        <p className="font-bold text-neutral-950 mb-1">Notes</p>
+                        <p className="leading-relaxed">{notes}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="border-t border-neutral-200 pt-3.5 text-center text-[10.5px] text-neutral-500">
+                  {footer || `Thank you for your business — ${bizName || 'MZ HOSIERY'}`}
+                </div>
               </div>
             </div>
           </div>

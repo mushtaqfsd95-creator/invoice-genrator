@@ -181,6 +181,7 @@ service cloud.firestore {
         && data.businessInfo is string && data.businessInfo.size() <= 1000
         && data.lockPasscodeHash is string && data.lockPasscodeHash.size() <= 128
         && data.lastBackupAt is string && data.lastBackupAt.size() <= 40
+        && (!('productList' in data) || (data.productList is list && data.productList.size() <= 100 && (data.productList.size() == 0 || data.productList[0] is string)))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -379,7 +380,7 @@ service cloud.firestore {
             'nextOrderSeq', 'nextCustomerSeq', 'nextPaymentSeq',
             'defaultInvoiceNotes', 'defaultPaymentInstructions',
             'defaultInvoiceFooter', 'businessInfo', 'lockPasscodeHash',
-            'lastBackupAt', 'createdAt', 'updatedAt'
+            'lastBackupAt', 'productList', 'createdAt', 'updatedAt'
           ])
           && isValidBusinessSettings(incoming(), userId)
           && incoming().createdAt == request.time
@@ -397,7 +398,7 @@ service cloud.firestore {
             'nextOrderSeq', 'nextCustomerSeq', 'nextPaymentSeq',
             'defaultInvoiceNotes', 'defaultPaymentInstructions',
             'defaultInvoiceFooter', 'businessInfo', 'lockPasscodeHash',
-            'lastBackupAt', 'updatedAt'
+            'lastBackupAt', 'productList', 'updatedAt'
           ]);
         allow delete: if false;
       }

@@ -239,6 +239,7 @@
         "businessInfo": { "type": "string", "maxLength": 1000 },
         "lockPasscodeHash": { "type": "string", "maxLength": 128 },
         "lastBackupAt": { "type": "string", "maxLength": 40 },
+        "productList": { "type": "array", "description": "Up to 100 customizable product name suggestions for invoices and orders." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

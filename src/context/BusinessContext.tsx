@@ -33,9 +33,27 @@ import {
   OrderStatus,
   Payment,
   PaymentMethod,
+  PRODUCT_SUGGESTIONS,
 } from '../types';
 import { computeBusinessTotals, computeCustomerSummaries } from '../lib/accounting';
 import { clampStr, formatSequence, hashPasscode, makeId, todayIso } from '../lib/format';
+
+function sanitizeProductList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [...PRODUCT_SUGGESTIONS];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const cleaned = clampStr(item.trim(), 120);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+    if (out.length >= 100) break;
+  }
+  return out;
+}
 
 export const DEFAULT_SETTINGS: Omit<BusinessSettings, 'ownerId' | 'createdAt' | 'updatedAt'> = {
   businessName: 'MZ HOSIERY',
@@ -61,6 +79,7 @@ export const DEFAULT_SETTINGS: Omit<BusinessSettings, 'ownerId' | 'createdAt' | 
   businessInfo: 'Custom team kits, sublimation jerseys, tracksuits, trousers, and cut-panel hosiery manufacturing.',
   lockPasscodeHash: '',
   lastBackupAt: '',
+  productList: [...PRODUCT_SUGGESTIONS],
 };
 
 interface ToastMessage {
@@ -198,9 +217,13 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
       try {
         const settingsSnap = await getDoc(settingsRef);
         if (settingsSnap.exists()) {
+          const rawData = settingsSnap.data() as BusinessSettings;
           loadedSettings = {
             ...DEFAULT_SETTINGS,
-            ...(settingsSnap.data() as BusinessSettings),
+            ...rawData,
+            productList: Array.isArray(rawData.productList)
+              ? sanitizeProductList(rawData.productList)
+              : [...PRODUCT_SUGGESTIONS],
             ownerId: uid,
           };
         } else {
@@ -365,6 +388,9 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
         businessInfo: clampStr(updates.businessInfo ?? settings.businessInfo, 1000),
         lockPasscodeHash: clampStr(updates.lockPasscodeHash ?? settings.lockPasscodeHash, 128),
         lastBackupAt: clampStr(updates.lastBackupAt ?? settings.lastBackupAt, 40),
+        productList: sanitizeProductList(
+          updates.productList !== undefined ? updates.productList : settings.productList
+        ),
       };
       const path = `users/${user.uid}/settings/business`;
       const ref = doc(db, path);
@@ -392,6 +418,7 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
         businessInfo: next.businessInfo,
         lockPasscodeHash: next.lockPasscodeHash,
         lastBackupAt: next.lastBackupAt,
+        productList: next.productList,
         updatedAt: serverTimestamp(),
       };
       try {

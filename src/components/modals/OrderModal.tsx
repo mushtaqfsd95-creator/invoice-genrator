@@ -169,7 +169,7 @@ export function OrderModal({
       maxWidth="max-w-4xl"
     >
       <datalist id="mz-product-presets">
-        {PRODUCT_SUGGESTIONS.map((name) => (
+        {(Array.isArray(settings.productList) ? settings.productList : PRODUCT_SUGGESTIONS).map((name) => (
           <option key={name} value={name} />
         ))}
       </datalist>

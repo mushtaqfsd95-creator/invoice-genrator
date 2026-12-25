@@ -230,6 +230,7 @@ export interface BusinessSettings {
   businessInfo: string;
   lockPasscodeHash: string;
   lastBackupAt: string;
+  productList?: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
 }
